@@ -196,4 +196,6 @@ def test_nobody_can_tell_us_who_uses_the_microphone_on_a_mac(monkeypatch):
     from meetbot.desktop import micuse
     monkeypatch.setattr(micuse, "IS_LINUX", False)
     monkeypatch.setattr(micuse, "IS_WINDOWS", False)
+    # Without the helper program (on a real Mac that has been built, it would answer for real).
+    monkeypatch.setattr(audio_mac, "helper_path", lambda name=audio_mac.HELPER_NAME: None)
     assert micuse.other_programs_using_mic() is None
