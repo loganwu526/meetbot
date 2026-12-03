@@ -89,13 +89,18 @@ _MAKE_SHORTCUT = (
 
 def _write_windows(path: Path, kind: str, command: list[str], workdir: str) -> None:
     # Values go through the environment, so Chinese names and spaces in paths need no quoting.
-    env = dict(os.environ, MB_LNK=str(path), MB_TARGET=command[0], MB_ARGS=subprocess.list2cmdline(command[1:]), MB_DIR=workdir,
+    # WScript.Shell cannot save a file whose name has characters outside the system code page (a CI machine with a
+    # non-Chinese locale fails), so it writes an ASCII-named file that Python then renames.
+    plain = path.with_name(f"meetbot-{kind}-{os.getpid()}.lnk")
+    env = dict(os.environ, MB_LNK=str(plain), MB_TARGET=command[0], MB_ARGS=subprocess.list2cmdline(command[1:]), MB_DIR=workdir,
                MB_DESC=f"MeetBot：{WHAT[kind]}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run([powershell_exe(), "-NoProfile", "-NonInteractive", "-Command", _MAKE_SHORTCUT],
                             env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                             creationflags=no_window_flags())
-    if result.returncode != 0 or not path.exists():
+    if result.returncode != 0 or not plain.exists():
         raise RuntimeError(f"無法建立開機啟動捷徑：{(result.stderr or result.stdout).strip()[:200]}")
+    os.replace(plain, path)
 
 
 def _exec_line(command: list[str]) -> str:
