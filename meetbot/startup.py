@@ -185,11 +185,19 @@ def describe(kind: str) -> tuple[str, str]:
     """(program, arguments as text) that an existing startup entry runs. For checks and for support questions."""
     path = _shortcut_path(kind)
     if IS_WINDOWS:
-        out = subprocess.run(
-            [powershell_exe(), "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-             "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:P); $s.TargetPath + '|' + $s.Arguments"],
-            env=dict(os.environ, P=str(path)), capture_output=True, text=True, encoding="utf-8", errors="replace",
-            creationflags=no_window_flags()).stdout.strip()
+        # Read a copy with an ASCII name: WScript.Shell cannot open a file whose name is outside the system code page.
+        import shutil, tempfile
+        tmp = Path(tempfile.mkdtemp(prefix="meetbot_lnk_"))
+        try:
+            plain = tmp / "entry.lnk"
+            shutil.copyfile(path, plain)
+            out = subprocess.run(
+                [powershell_exe(), "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                 "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:P); $s.TargetPath + '|' + $s.Arguments"],
+                env=dict(os.environ, P=str(plain)), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                creationflags=no_window_flags()).stdout.strip()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
         program, _, args = out.partition("|")
         return program, args
     if IS_MAC:

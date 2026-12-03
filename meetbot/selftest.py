@@ -7,6 +7,7 @@ Then records it with capture.js and checks the result.
 """
 
 import asyncio
+import sys
 import re
 import tempfile
 from pathlib import Path
@@ -21,7 +22,7 @@ from .recorder import Recorder, media_duration
 TEST_URL = "https://meetbot.selftest/"
 TEST_PAGE = """<!doctype html><html><body><audio id="a" autoplay></audio><script>
 (async () => {
-  const ctx = new AudioContext();
+  const ctx = new AudioContext(); ctx.resume();
   const osc = ctx.createOscillator(); osc.frequency.value = 440;
   const out = ctx.createMediaStreamDestination(); osc.connect(out); osc.start();
   const pc1 = new RTCPeerConnection(), pc2 = new RTCPeerConnection();
@@ -32,7 +33,7 @@ TEST_PAGE = """<!doctype html><html><body><audio id="a" autoplay></audio><script
   const offer = await pc1.createOffer(); await pc1.setLocalDescription(offer); await pc2.setRemoteDescription(offer);
   const answer = await pc2.createAnswer(); await pc2.setLocalDescription(answer); await pc1.setRemoteDescription(answer);
 
-  const ctx2 = new AudioContext();
+  const ctx2 = new AudioContext(); ctx2.resume();
   const osc2 = ctx2.createOscillator(); osc2.frequency.value = 660;
   const gain = ctx2.createGain(); gain.gain.value = 0.5;
   osc2.connect(gain); gain.connect(ctx2.destination); osc2.start();
@@ -60,7 +61,9 @@ async def run_selftest(settings: Settings, tap_audiocontext: bool, seconds: int 
         browser = await pw.chromium.launch(
             channel=settings.browser_channel or None,
             headless=settings.headless,
-            args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+            args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"]
+            # A Mac build machine has no sound card: without this the audio clock never runs and the test hears silence.
+            + (["--disable-audio-output"] if sys.platform == "darwin" else []),
         )
         context = await browser.new_context()
         await context.expose_binding("__meetbotChunk", recorder.on_chunk)
