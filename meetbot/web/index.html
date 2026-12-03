@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>會議錄音機器人</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --card:#fff; --text:#1f2328; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6;
+    --primary:#2563eb; --danger:#dc2626; --ok:#16a34a; --warn:#d97706;
+    --meet:#0f9d58; --teams:#5b5fc7; --zoom:#2d8cff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0f1115; --card:#171a21; --text:#e6e8eb; --muted:#9aa3af; --line:#262b36; --soft:#1f232c;
+      --primary:#4f8cff; --danger:#f87171; --ok:#4ade80; --warn:#fbbf24;
+      --meet:#34d399; --teams:#9a9df0; --zoom:#60a5fa;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); line-height:1.5;
+         font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC",sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:20px 16px 48px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+  h1 { margin:0; font-size:20px; }
+  h2 { margin:28px 0 10px; font-size:15px; color:var(--muted); font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  button { font:inherit; cursor:pointer; }
+  .btn { padding:9px 16px; font-weight:600; color:#fff; background:var(--primary); border:0; border-radius:8px; }
+  .btn:disabled { opacity:.6; cursor:default; }
+  .btn.ghost { color:var(--text); background:transparent; border:1px solid var(--line); font-weight:500; padding:5px 12px; font-size:13px; }
+  .btn.danger { color:var(--danger); }
+  .btn.small { padding:4px 10px; font-size:13px; }
+  .btn.stop { background:var(--danger); padding:5px 12px; font-size:13px; }
+  input[type=text], input[type=url], input[type=datetime-local] {
+    width:100%; padding:10px 12px; font:inherit; color:inherit; background:transparent;
+    border:1px solid var(--line); border-radius:8px;
+  }
+  input:focus { outline:2px solid var(--primary); outline-offset:-1px; }
+
+  .join-row { display:flex; gap:10px; align-items:center; }
+  .join-row .grow { flex:1; position:relative; }
+  #url.has-chip { padding-right:140px; }
+  #platformChip { position:absolute; right:8px; top:50%; transform:translateY(-50%); }
+  .opts { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:center; margin-top:12px; font-size:14px; }
+  .opts input[type=text] { width:200px; }
+  .opts input[type=datetime-local] { width:auto; }
+  .opts label.radio { display:flex; align-items:center; gap:4px; cursor:pointer; }
+
+  .chip { display:inline-block; padding:1px 8px; font-size:12px; font-weight:600; border-radius:999px;
+          border:1px solid currentColor; white-space:nowrap; }
+  .chip.google_meet { color:var(--meet); } .chip.teams { color:var(--teams); } .chip.zoom { color:var(--zoom); }
+  .chip.local { color:var(--primary); }
+  .chip.none { color:var(--muted); }
+
+  .badge { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; font-size:13px; font-weight:600;
+           border-radius:999px; background:var(--soft); color:var(--muted); white-space:nowrap; }
+  .badge.blue { color:var(--primary); } .badge.amber { color:var(--warn); } .badge.green { color:var(--ok); }
+  .badge.red { color:var(--danger); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .badge.rec .dot { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+
+  .list { display:flex; flex-direction:column; gap:10px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .item-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .item-top .spacer { flex:1; }
+  .url { margin-top:6px; font-size:13px; color:var(--muted); word-break:break-all; }
+  .note { margin-top:8px; font-size:14px; }
+  .note.warn { color:var(--warn); } .note.err { color:var(--danger); } .note.ok { color:var(--ok, #15803d); font-weight:600; }
+  .note a { color:inherit; margin-left:10px; font-weight:500; }
+  .linkbtn { background:none; border:0; padding:0; font:inherit; font-size:13px; color:var(--primary); cursor:pointer; margin-left:10px; }
+  .meta { margin-top:6px; font-size:13px; color:var(--muted); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .player { margin-top:10px; }
+  .player audio { width:100%; }
+  .empty { padding:24px; text-align:center; color:var(--muted); font-size:14px; background:var(--card);
+           border:1px dashed var(--line); border-radius:12px; }
+  a.btn { text-decoration:none; display:inline-block; }
+
+  .meeting { display:flex; gap:14px; align-items:center; }
+  .meeting .info { flex:1; min-width:0; }
+  .meeting .title { word-break:break-word; }
+  .sw-row { display:flex; gap:16px; flex:none; }
+  .sw-col { display:flex; flex-direction:column; align-items:center; gap:4px; flex:none; font-size:12px; }
+  .switch { position:relative; width:42px; height:24px; display:block; }
+  .switch input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; z-index:1; }
+  .switch .track { position:absolute; inset:0; background:var(--line); border-radius:999px; transition:background .15s; }
+  .switch .track::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; background:#fff;
+                          border-radius:50%; transition:transform .15s; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+  .switch input:checked + .track { background:var(--primary); }
+  .switch input:checked + .track::after { transform:translateX(18px); }
+  .switch input:focus-visible + .track { outline:2px solid var(--primary); outline-offset:2px; }
+  .cal-settings { margin-top:10px; }
+  .cal-settings > summary, .help > summary { cursor:pointer; font-weight:600; font-size:14px; }
+  .cal-settings .opts input.wide { flex:1 1 280px; width:auto; }
+  .cal-settings select { padding:8px 10px; font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; max-width:100%; }
+  .src { padding:10px 0; border-bottom:1px solid var(--line); }
+  .src-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .src-top .spacer { flex:1; }
+  .help { margin-top:12px; font-size:14px; }
+  .help ol { margin:6px 0 10px; padding-left:22px; } .help p { margin:8px 0 4px; }
+  #sources:empty { display:none; }
+  #toasts { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); display:flex; flex-direction:column;
+            gap:8px; z-index:10; width:calc(100% - 32px); max-width:420px; }
+  .toast { padding:10px 14px; border-radius:8px; color:#fff; background:#374151; font-size:14px; box-shadow:0 4px 14px rgba(0,0,0,.25); }
+  .toast.err { background:var(--danger); } .toast.ok { background:var(--ok); }
+  @media (max-width:560px) {
+    .join-row { flex-direction:column; align-items:stretch; }
+    .opts input[type=text] { width:100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🎙 會議錄音機器人</h1>
+    <button class="btn ghost" id="logout" hidden>登出</button>
+  </header>
+
+  <form class="card" id="joinForm">
+    <div class="join-row">
+      <div class="grow">
+        <input type="text" id="url" placeholder="貼上 Google Meet / Teams / Zoom 會議連結" autocomplete="off" required>
+        <span id="platformChip"></span>
+      </div>
+      <button class="btn" id="joinBtn">邀請機器人</button>
+    </div>
+    <div class="opts">
+      <input type="text" id="name" maxlength="40" placeholder="機器人名稱（選填）">
+      <label class="radio"><input type="radio" name="when" value="now" checked> 立即加入</label>
+      <label class="radio"><input type="radio" name="when" value="later"> 預約</label>
+      <input type="datetime-local" id="startAt" hidden>
+    </div>
+  </form>
+
+  <div id="calendarArea">
+    <h2>即將到來的會議</h2>
+    <div class="list" id="meetings"></div>
+
+    <details class="card cal-settings" id="calSettings">
+      <summary>行事曆設定</summary>
+      <div id="sources"></div>
+      <form id="srcForm">
+        <div class="opts">
+          <input type="text" id="srcName" maxlength="40" placeholder="名稱（例如：我的 Outlook）" required>
+          <input type="text" id="srcUrl" class="wide" placeholder="貼上 ICS 連結（https:// 或 webcal:// 開頭）" autocomplete="off" required>
+        </div>
+        <div class="opts">
+          <select id="srcMode">
+            <option value="manual">手動：由我逐場打開「自動錄音」</option>
+            <option value="all">所有有會議連結的會議都錄</option>
+            <option value="keyword">標題含關鍵字才錄</option>
+          </select>
+          <input type="text" id="srcKeyword" placeholder="關鍵字" hidden>
+          <button class="btn small" id="srcAdd">連結行事曆</button>
+          <button type="button" class="btn ghost small" data-cal="add-outlook" title="直接讀這台電腦上已開啟的桌面版 Outlook，不需要 ICS 連結">連結本機 Outlook</button>
+          <button type="button" class="btn ghost small" data-cal="sync">立即更新</button>
+        </div>
+      </form>
+      <details class="help">
+        <summary>怎麼取得 ICS 連結？（找不到的話，看最下面的「本機 Outlook」）</summary>
+        <p><b>Outlook / Microsoft 365</b>（選單名稱可能因版本略有不同）</p>
+        <ol>
+          <li>用瀏覽器開 Outlook 網頁版，右上角齒輪 →「行事曆」→「共用行事曆」。</li>
+          <li>在「發佈行事曆」選你的行事曆，權限選<b>「可以檢視所有詳細資料」</b>。只選「可以檢視是否忙碌」的話，看不到會議連結。</li>
+          <li>按「發佈」，複製出現的 <b>ICS</b> 連結貼到上面。</li>
+        </ol>
+        <p><b>Google 行事曆</b></p>
+        <ol>
+          <li>開 calendar.google.com，在左側「我的日曆」找到要用的日曆，按「⋮」→「設定和共用」。</li>
+          <li>往下找到「整合日曆」，複製「<b>iCal 格式的私人網址</b>」貼到上面。</li>
+        </ol>
+        <p><b>本機 Outlook（不需要連結）</b></p>
+        <ol>
+          <li>這台電腦要裝<b>桌面版 Outlook</b>，並且保持開啟（新版 Outlook for Windows 和網頁版不行）。</li>
+          <li>按上面的「連結本機 Outlook」。程式只會讀取行事曆，不會修改任何東西，每分鐘更新一次。</li>
+          <li>這個服務要跑在同一台電腦上。Outlook 關掉時會顯示提醒，已排定的錄音不受影響，但新的會議看不到。</li>
+        </ol>
+        <p class="meta">找不到這些選項，可能是公司管理員關閉了功能，需要請 IT 開啟。
+          這個連結等於行事曆的通行證，知道連結的人都能看到你的行程，請不要外流，也可以隨時在行事曆裡重設。
+          新增或修改的會議要等 Outlook / Google 更新連結內容，可能延遲幾分鐘到幾小時；臨時的會議請直接貼會議連結邀請機器人。</p>
+      </details>
+    </details>
+  </div>
+
+  <h2>進行中</h2>
+  <div class="list" id="active"></div>
+
+  <h2>錄音紀錄<button class="linkbtn" id="notify-btn" hidden>開啟瀏覽器通知（轉錄完成時提醒）</button></h2>
+  <div class="list" id="history"></div>
+</div>
+<div id="toasts"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const PLATFORMS = {google_meet: "Google Meet", teams: "Microsoft Teams", zoom: "Zoom", local: "桌面錄音"};
+const STATUS = {
+  scheduled: ["已預約", ""], starting: ["啟動中", "blue"], joining: ["加入中", "blue"],
+  waiting: ["等待主持人允許", "amber"], recording: ["錄音中", "red rec"], finalizing: ["處理音檔中", "blue"],
+  uploading: ["上傳中", "blue"], done: ["完成", "green"], failed: ["失敗", "red"], stopped: ["已停止", ""],
+};
+const ACTIVE = new Set(["scheduled", "starting", "joining", "waiting", "recording", "finalizing", "uploading"]);
+const STOPPABLE = new Set(["scheduled", "starting", "joining", "waiting", "recording"]);
+
+let config = {bot_name: ""};
+let bots = [];
+let historySig = "";
+const openPlayers = new Set();
+
+// ISO strings from Python carry microseconds, which not every browser parses.
+const ts = (s) => (s ? Date.parse(s.replace(/(\.\d{3})\d+/, "$1")) : NaN);
+const fmtTime = (s) => {
+  const d = new Date(ts(s));
+  const opts = {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false};
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleString("zh-TW", opts);
+};
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.floor(sec));  // floor, like an audio player's time display
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h ? `${h} 時 ${String(m).padStart(2, "0")} 分` : m ? `${m} 分 ${s} 秒` : `${s} 秒`;
+}
+const clock = (sec) => {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+};
+
+function detect(url) {
+  url = url.trim();
+  if (/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(url) || /meet\.google\.com/.test(url)) return "google_meet";
+  if (/teams\.(microsoft|live)\.com/.test(url)) return "teams";
+  if (/zoom\.(us|com)/.test(url)) return "zoom";
+  return null;
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (res.status === 401) { location.href = "/login"; throw new Error("請先登入"); }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind; el.textContent = msg;
+  $("#toasts").append(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// ---- join form ---------------------------------------------------------------------------
+function updateChip() {
+  const url = $("#url").value, p = detect(url);
+  $("#url").classList.toggle("has-chip", !!url.trim());
+  $("#platformChip").innerHTML = url.trim()
+    ? `<span class="chip ${p || "none"}">${p ? PLATFORMS[p] : "無法辨識"}</span>` : "";
+}
+$("#url").addEventListener("input", updateChip);
+document.querySelectorAll("input[name=when]").forEach((r) => r.addEventListener("change", () => {
+  const later = document.querySelector("input[name=when]:checked").value === "later";
+  $("#startAt").hidden = !later;
+  if (later && !$("#startAt").value) {
+    const d = new Date(Date.now() + 10 * 60000 - new Date().getTimezoneOffset() * 60000);
+    $("#startAt").value = d.toISOString().slice(0, 16);
+  }
+}));
+$("#joinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const later = document.querySelector("input[name=when]:checked").value === "later";
+  if (later && !$("#startAt").value) return toast("請選擇預約時間", "err");
+  $("#joinBtn").disabled = true;
+  try {
+    await api("/api/bots", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        meeting_url: $("#url").value.trim(), bot_name: $("#name").value.trim() || null,
+        start_at: later ? $("#startAt").value : null,
+      }),
+    });
+    toast(later ? "已預約，時間到會自動加入" : "已派出機器人，請在會議中按「允許」", "ok");
+    $("#url").value = ""; updateChip();
+    await refresh();
+  } catch (err) { toast(err.message, "err"); }
+  $("#joinBtn").disabled = false;
+});
+
+// ---- rendering ---------------------------------------------------------------------------
+function badge(status) {
+  const [label, cls] = STATUS[status] || [status, ""];
+  return `<span class="badge ${cls}"><span class="dot"></span>${esc(label)}</span>`;
+}
+const chip = (p) => `<span class="chip ${p || "none"}">${esc(PLATFORMS[p] || "未知平台")}</span>`;
+
+function activeCard(b) {
+  let note = "";
+  if (b.status === "waiting") note = `<div class="note warn">請在會議中按「允許」，讓「${esc(b.bot_name)}」進入會議</div>`;
+  if (b.status === "uploading" && b.upload_note) note = `<div class="note warn">${esc(b.upload_note)}</div>`;
+  const when = b.status === "scheduled" && b.start_at ? `<div class="meta">預約 ${esc(fmtTime(b.start_at))} 自動加入</div>` : "";
+  const elapsed = b.status === "recording" && b.joined_at
+    ? `<span class="meta">已錄音 <b class="elapsed" data-since="${esc(b.joined_at)}">--:--</b></span>` : "";
+  return `<div class="item">
+    <div class="item-top">${chip(b.platform)}${badge(b.status)}${elapsed}${b.source && b.source.startsWith("行事曆") ? `<span class="meta">${esc(b.source)}</span>` : ""}<span class="spacer"></span>
+      ${STOPPABLE.has(b.status) ? `<button class="btn stop" data-act="stop" data-id="${b.id}">停止</button>` : ""}</div>
+    <div class="url">${esc(b.title || b.meeting_url)}</div>${when}${note}</div>`;
+}
+
+const STAGE_TEXT = {transcribing: "轉錄中", summary_queued: "轉錄完成，等待 AI 摘要", summarizing: "AI 生成摘要中"};
+function transcriptLine(b) {
+  const t = b.transcript;
+  if (!t) return "";
+  const note = t.note ? ` <span class="meta">（${esc(t.note)}）</span>` : "";
+  if (t.status === "done") {
+    const links = (t.files || []).map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.label)}</a>`).join("");
+    return `<div class="note ok">✓ 轉錄與摘要完成${links ? "　下載：" + links : ""}</div>`;
+  }
+  if (t.status === "failed") return `<div class="note err">轉錄失敗：${esc(t.error || "原因不明")}</div>`;
+  if (t.status === "gone") return `<div class="note warn">${esc(t.error || "對方網站上找不到這筆工作")}</div>`;
+  const pct = t.stage === "transcribing" && t.pct != null ? ` ${Math.round(t.pct)}%` : "";
+  const label = t.status === "queued" ? "轉錄：排隊中" : "轉錄：" + (STAGE_TEXT[t.stage] || "處理中") + pct;
+  return `<div class="note warn">⏳ ${esc(label)}${note}</div>`;
+}
+
+function mailAllowed(address) {
+  const domains = config.mail_allowed_domains || [];
+  return !domains.length || domains.includes(String(address).split("@").pop().trim().toLowerCase());
+}
+function mailLine(b) {
+  const m = b.mail;
+  if (!m) return "";
+  const who = esc((b.organizer_name ? b.organizer_name + " " : "") + "<" + (m.to || []).join(", ") + ">");
+  if (m.status === "sent") return `<div class="note ok">✉ 已寄給召集人 ${who}　${esc((m.at || "").replace("T", " ").slice(0, 16))}</div>`;
+  if (m.status === "sending") return `<div class="note warn">✉ 寄信中…${m.error ? "（" + esc(m.error) + "）" : ""}</div>`;
+  if (m.status === "held") return `<div class="note warn">✉ 未寄出：${esc(m.error || "")}</div>`;
+  if (m.status === "off") return `<div class="note warn">✉ ${esc(m.error || "尚未設定寄信")}（收件者：${who}）</div>`;
+  return `<div class="note err">✉ 寄信失敗：${esc(m.error || "原因不明")}</div>`;
+}
+function mailButton(b) {
+  if (!b.transcript) return "";  // nothing is being transcribed for this one, so there is nothing to mail
+  const done = b.transcript.status === "done";
+  const r = b.mail_recipients || {to: [], blocked: []};
+  const edit = `<button class="btn ghost small" data-act="mailto" data-id="${b.id}">✉ 修改收件者</button>`;
+  if (!done || (b.mail && b.mail.status === "sending")) return edit;
+  const sent = b.mail && b.mail.status === "sent";
+  const send = r.to.length ? `<button class="btn ${sent ? "ghost " : ""}small" data-act="mail" data-id="${b.id}" data-sent="${sent ? 1 : 0}">✉ ${sent ? "再寄一次" : "寄出"}</button>` : "";
+  return send + edit;
+}
+// What this recording's result will be mailed to (before it has been sent; afterwards the "sent" line says it).
+function recipientsLine(b) {
+  if (!b.transcript || b.transcript.status === "failed" || b.transcript.status === "gone") return "";
+  if (b.mail && ["sent", "held", "off", "failed", "sending"].includes(b.mail.status)) return "";
+  const r = b.mail_recipients;
+  if (!r) return "";
+  const parts = [];
+  if (r.to.length) parts.push(`✉ 轉錄完成後會寄給：${r.to.map(esc).join("、")}${r.source === "recording" ? "（已自訂）" : ""}`);
+  else if (!r.blocked.length) parts.push("✉ 沒有收件者，不會寄信");
+  if (r.blocked.length) parts.push(`<span style="color:var(--warn)">⚠ 不在允許的網域，不會寄出：${r.blocked.map(esc).join("、")}</span>`);
+  return `<div class="meta">${parts.join(" ")}</div>`;
+}
+
+// Tell the person when a transcript finishes while this page is open (not for ones already done at load).
+const seenTranscript = new Map();
+function announceTranscripts(list) {
+  for (const b of list) {
+    const now = b.transcript && b.transcript.status;
+    if (!now) continue;
+    const before = seenTranscript.get(b.id);
+    seenTranscript.set(b.id, now);
+    if (before === undefined || before === now) continue;
+    if (now !== "done" && now !== "failed") continue;
+    const name = b.title || fmtTime(b.created_at);
+    const msg = now === "done" ? `轉錄完成：${name}` : `轉錄失敗：${name}`;
+    toast(msg, now === "done" ? "ok" : "err");
+    try {
+      if ("Notification" in window && Notification.permission === "granted") new Notification("MeetBot", {body: msg});
+    } catch {}
+  }
+}
+function setupNotifyButton() {
+  const btn = $("#notify-btn");
+  if (!btn || !("Notification" in window) || Notification.permission !== "default") return;
+  btn.hidden = false;
+  btn.onclick = async () => { try { await Notification.requestPermission(); } catch {} btn.hidden = true; };
+}
+
+function historyCard(b) {
+  const dur = b.duration != null ? fmtDuration(b.duration) : null;
+  const fromCalendar = b.source && b.source.startsWith("行事曆") ? b.source : null;
+  const meta = [fmtTime(b.created_at), dur && `錄音 ${dur}`, fromCalendar, b.end_reason].filter(Boolean).map(esc).join(" · ");
+  const err = b.error ? `<div class="note err">${esc(b.error)}</div>` : "";
+  const up = b.upload_result && b.status === "done" && !b.transcript ?`<div class="meta">${esc(b.upload_result)}</div>` : "";
+  const open = openPlayers.has(b.id);
+  return `<div class="item">
+    <div class="item-top">${chip(b.platform)}${badge(b.status)}<span class="meta">${meta}</span></div>
+    <div class="url">${esc(b.title || b.meeting_url)}</div>${err}${up}${transcriptLine(b)}${mailLine(b)}${recipientsLine(b)}
+    <div class="actions">
+      ${b.output_path ? `<button class="btn ghost small" data-act="play" data-id="${b.id}">${open ? "收起播放器" : "▶ 播放"}</button>
+        <a class="btn ghost small" href="/api/bots/${b.id}/recording?download=1">下載</a>` : ""}
+      ${b.upload_failed && b.output_path ? `<button class="btn small" data-act="resend" data-id="${b.id}">↻ 重送</button>` : ""}
+      ${mailButton(b)}
+      ${!b.upload_failed && b.output_path && b.transcript && ["done", "failed", "gone"].includes(b.transcript.status)
+        ? `<button class="btn ghost small" data-act="retranscribe" data-id="${b.id}">↻ 重新轉錄</button>` : ""}
+      <button class="btn ghost small danger" data-act="delete" data-id="${b.id}">刪除</button>
+    </div>
+    ${open && b.output_path ? `<div class="player"><audio controls autoplay src="/api/bots/${b.id}/recording"></audio></div>` : ""}
+  </div>`;
+}
+
+function render() {
+  const active = bots.filter((b) => ACTIVE.has(b.status));
+  const history = bots.filter((b) => !ACTIVE.has(b.status));
+  $("#active").innerHTML = active.length ? active.map(activeCard).join("") : `<div class="empty">目前沒有進行中的會議</div>`;
+  const sig = JSON.stringify(history) + [...openPlayers].join();
+  if (sig !== historySig) {  // rebuilding the list would restart a playing recording
+    historySig = sig;
+    $("#history").innerHTML = history.length ? history.map(historyCard).join("") : `<div class="empty">還沒有錄音紀錄</div>`;
+  }
+  tick();
+}
+function tick() {
+  document.querySelectorAll(".elapsed").forEach((el) => { el.textContent = clock((Date.now() - ts(el.dataset.since)) / 1000); });
+}
+async function refresh() {
+  try { bots = await api("/api/bots"); announceTranscripts(bots); render(); } catch {}
+}
+
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  try {
+    if (btn.dataset.act === "stop") {
+      btn.disabled = true;
+      await api(`/api/bots/${id}/stop`, {method: "POST"});
+      toast("已通知機器人離開，錄音會在處理完後出現在紀錄裡");
+    } else if (btn.dataset.act === "resend") {
+      btn.disabled = true;
+      await api(`/api/bots/${id}/resend`, {method: "POST"});
+      toast("已開始重送，結果會顯示在這筆紀錄上", "ok");
+    } else if (btn.dataset.act === "mailto") {
+      const b = bots.find((x) => x.id === id);
+      const text = prompt("這筆錄音的轉錄結果要寄給誰？\n多個 email 用逗號分隔，留空 = 不寄信。\n只影響這一筆錄音。",
+                          ((b && b.mail_recipients && b.mail_recipients.to.concat(b.mail_recipients.blocked)) || []).join(", "));
+      if (text === null) return;
+      const res = await api(`/api/bots/${id}/recipients`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to: text.trim()})});
+      const left = (res.mail_recipients.blocked || []);
+      toast(left.length ? `不在允許的網域，不會寄出：${left.join("、")}` : "已更新收件者", left.length ? "err" : "ok");
+    } else if (btn.dataset.act === "mail") {
+      if (btn.dataset.sent === "1" && !confirm("這份摘要已經寄過了，要再寄一次給召集人嗎？")) return;
+      btn.disabled = true;
+      await api(`/api/bots/${id}/mail`, {method: "POST"});
+      toast("寄信中，結果會顯示在這筆紀錄上", "ok");
+    } else if (btn.dataset.act === "retranscribe") {
+      if (!confirm("要把這段錄音再送去轉錄一次嗎？\n\n會在轉錄網站多出一筆新的紀錄，舊的那筆不會被刪除。")) return;
+      btn.disabled = true;
+      await api(`/api/bots/${id}/resend?force=true`, {method: "POST"});
+      toast("已重新送出，結果會顯示在這筆紀錄上", "ok");
+    } else if (btn.dataset.act === "play") {
+      openPlayers.has(id) ? openPlayers.delete(id) : openPlayers.add(id);
+      historySig = "";
+      return render();
+    } else if (btn.dataset.act === "delete") {
+      if (!confirm("確定要刪除這筆紀錄和錄音檔嗎？刪除後無法復原。")) return;
+      openPlayers.delete(id);
+      await api(`/api/bots/${id}`, {method: "DELETE"});
+      toast("已刪除", "ok");
+    }
+    await refresh();
+  } catch (err) { toast(err.message, "err"); btn.disabled = false; }
+});
+
+// ---- calendar ----------------------------------------------------------------------------
+const WEEKDAYS = "日一二三四五六";
+const MODE_LABEL = {manual: "手動：由我逐場打開「自動錄音」", all: "所有有會議連結的會議都錄", keyword: "標題含關鍵字才錄"};
+let meetings = [], sources = [];
+
+function fmtMeetingTime(startIso, endIso) {
+  const s = new Date(ts(startIso)), e = new Date(ts(endIso)), p = (n) => String(n).padStart(2, "0");
+  const t = (d) => `${p(d.getHours())}:${p(d.getMinutes())}`;
+  const endDay = s.toDateString() === e.toDateString() ? "" : `${e.getMonth() + 1}/${e.getDate()} `;
+  return `${s.getMonth() + 1}/${s.getDate()}（${WEEKDAYS[s.getDay()]}）${t(s)}–${endDay}${t(e)}`;
+}
+
+// Who the transcription of a meeting is mailed to, with a button to change it.
+function meetingMailInfo(m) {
+  const name = (m.organizer_name || "").replace(/\s*\(\d+\)\s*$/, "").trim();
+  const wanted = m.mail_wanted || [];
+  let line;
+  if (m.mail_source === "custom") line = wanted.length ? `✉ 寄給（已自訂）：${wanted.map(esc).join("、")}` : "✉ 不寄信（已自訂）";
+  else if (m.mail_source === "organizer") line = `✉ 寄給召集人：${esc(name ? name + " " : "")}&lt;${esc(m.organizer_email)}&gt;`;
+  else if (m.mail_source === "default") line = `✉ 召集人不明，寄給預設收件者：${wanted.map(esc).join("、")}`;
+  else line = "✉ 找不到召集人的 email，不寄信";
+  const warn = (m.mail_blocked || []).length ? ` <span style="color:var(--warn)">⚠ 不在允許的網域，不會寄出：${m.mail_blocked.map(esc).join("、")}</span>` : "";
+  const reset = m.mail_source === "custom" ? ` <button class="linkbtn" data-cal="mail-reset" data-key="${esc(m.key)}">還原成召集人</button>` : "";
+  return `<div class="meta">${line}${warn} <button class="linkbtn" data-cal="mail" data-key="${esc(m.key)}">修改收件者</button>${reset}</div>`;
+}
+
+function meetingRow(m) {
+  const status = m.session_status ? badge(m.session_status) : "";
+  const control = m.meeting_url
+    ? `<label class="switch" title="${m.record ? "關閉：機器人不會加入" : "打開：時間到機器人自動加入"}"><input type="checkbox" class="rec-switch" data-key="${esc(m.key)}" ${m.record ? "checked" : ""}><span class="track"></span></label>`
+    : `<span class="meta">沒有會議連結</span>`;
+  const reason = m.record && m.reason ? esc(m.reason) : "";
+  const clear = m.override !== null ? ` <button class="btn ghost small" data-cal="clear" data-key="${esc(m.key)}">恢復預設</button>` : "";
+  return `<div class="item meeting">
+    <div class="info">
+      <div class="item-top">${m.platform ? chip(m.platform) : ""}<b class="title">${esc(m.title)}</b>${status}</div>
+      <div class="meta">${esc(fmtMeetingTime(m.start, m.end))} · ${esc(m.sources.join("、"))}</div>
+      ${meetingMailInfo(m)}
+      ${reason || clear ? `<div class="meta">${reason}${clear}</div>` : ""}
+    </div>
+    <div class="sw-row">
+      <div class="sw-col">${m.meeting_url ? "<span>機器人</span>" : ""}${control}</div>
+      <div class="sw-col"><span>桌面錄音</span><label class="switch" title="${m.desktop ? "關閉：桌面錄音程式不會自動錄這場" : "打開：由你電腦上的桌面錄音程式在開始時自動錄（和機器人二選一）"}"><input type="checkbox" class="desk-switch" data-key="${esc(m.key)}" ${m.desktop ? "checked" : ""}><span class="track"></span></label></div>
+    </div>
+  </div>`;
+}
+
+function sourceRow(s) {
+  const sync = s.last_sync ? `上次更新 ${fmtTime(s.last_sync)}，共 ${s.event_count} 場會議` : "尚未更新";
+  const options = Object.entries(MODE_LABEL).map(([v, l]) => `<option value="${v}" ${s.mode === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+  return `<div class="src" data-id="${esc(s.id)}">
+    <div class="src-top"><b>${esc(s.name)}</b><span class="meta">${esc(s.url)}</span><span class="spacer"></span>
+      <label class="radio"><input type="checkbox" data-src="enabled" ${s.enabled ? "checked" : ""}> 啟用</label>
+      <button class="btn ghost small danger" data-cal="delete-src" data-id="${esc(s.id)}">移除</button></div>
+    <div class="opts"><select data-src="mode">${options}</select>
+      <input type="text" data-src="keyword" value="${esc(s.keyword)}" placeholder="關鍵字" ${s.mode === "keyword" ? "" : "hidden"}></div>
+    <div class="meta">${esc(sync)}</div>${s.error ? `<div class="note err">${esc(s.error)}</div>` : ""}</div>`;
+}
+
+function renderCalendar() {
+  $("#meetings").innerHTML = meetings.length ? meetings.map(meetingRow).join("")
+    : `<div class="empty">${sources.length ? "未來 7 天沒有會議" : "還沒連結行事曆。展開下方的「行事曆設定」，貼上 ICS 連結就能看到即將到來的會議。"}</div>`;
+  if (!$("#sources").contains(document.activeElement)) {  // do not rebuild a field the user is typing in
+    $("#sources").innerHTML = sources.map(sourceRow).join("");
+  }
+}
+async function loadCalendar() {
+  try {
+    const [s, m] = await Promise.all([api("/api/calendars"), api("/api/calendar/events")]);
+    sources = s.sources; meetings = m; renderCalendar();
+  } catch {}
+}
+async function patchSource(id, body) {
+  try { await api(`/api/calendars/${id}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); }
+  catch (err) { toast(err.message, "err"); }
+  await loadCalendar();
+}
+
+$("#srcMode").addEventListener("change", () => { $("#srcKeyword").hidden = $("#srcMode").value !== "keyword"; });
+$("#srcForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#srcAdd").disabled = true;
+  try {
+    const s = await api("/api/calendars", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name: $("#srcName").value, url: $("#srcUrl").value.trim(), mode: $("#srcMode").value, keyword: $("#srcKeyword").value}),
+    });
+    toast(`已連結「${s.name}」，找到 ${s.event_count} 場會議`, "ok");
+    e.target.reset(); $("#srcKeyword").hidden = true;
+    await loadCalendar();
+  } catch (err) { toast(err.message, "err"); }
+  $("#srcAdd").disabled = false;
+});
+
+$("#calendarArea").addEventListener("change", async (e) => {
+  const t = e.target;
+  if (t.classList.contains("desk-switch")) {
+    try {
+      await api(`/api/calendar/events/${t.dataset.key}/desktop`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({on: t.checked})});
+      toast(t.checked ? "已打開：請讓電腦上的桌面錄音程式保持開著" : "已關閉");
+    } catch (err) { t.checked = !t.checked; toast(err.message, "err"); }
+    return loadCalendar();
+  }
+  if (t.classList.contains("rec-switch")) {
+    try {
+      await api(`/api/calendar/events/${t.dataset.key}`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({record: t.checked})});
+      toast(t.checked ? "已打開，時間到機器人會自動加入" : "已關閉");
+    } catch (err) { t.checked = !t.checked; toast(err.message, "err"); }
+    return loadCalendar();
+  }
+  const src = t.closest(".src"), field = t.dataset.src;
+  if (!src || !field) return;
+  const mode = src.querySelector("[data-src=mode]"), kw = src.querySelector("[data-src=keyword]");
+  if (field === "enabled") return patchSource(src.dataset.id, {enabled: t.checked});
+  if (field === "mode") {
+    kw.hidden = mode.value !== "keyword";
+    if (mode.value === "keyword" && !kw.value.trim()) return kw.focus();  // wait for the keyword
+    return patchSource(src.dataset.id, {mode: mode.value, keyword: kw.value});
+  }
+  if (field === "keyword" && mode.value === "keyword") return patchSource(src.dataset.id, {mode: "keyword", keyword: kw.value});
+});
+$("#calendarArea").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-cal]");
+  if (!btn) return;
+  try {
+    if (btn.dataset.cal === "clear") {
+      await api(`/api/calendar/events/${btn.dataset.key}`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({record: null})});
+    } else if (btn.dataset.cal === "mail" || btn.dataset.cal === "mail-reset") {
+      const m = meetings.find((x) => x.key === btn.dataset.key);
+      let to = null;  // null = back to the organizer
+      if (btn.dataset.cal === "mail") {
+        const text = prompt("轉錄完成後，摘要要寄給誰？\n多個 email 用逗號分隔。\n\n留空 = 不寄信\n（要還原成召集人，請按「還原成召集人」）",
+                            (m && m.mail_wanted || []).join(", "));
+        if (text === null) return;  // cancelled
+        to = text.trim();
+      }
+      const res = await api(`/api/calendar/events/${btn.dataset.key}/mail`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({to})});
+      if ((res.mail_blocked || []).length) toast(`不在允許的網域，不會寄出：${res.mail_blocked.join("、")}`, "err");
+      else toast(to === null ? "已還原成召集人" : (to ? "已更新收件者" : "已設定為不寄信"), "ok");
+    } else if (btn.dataset.cal === "delete-src") {
+      if (!confirm("確定要移除這個行事曆嗎？已排定但還沒開始的自動錄音會一併取消。")) return;
+      await api(`/api/calendars/${btn.dataset.id}`, {method: "DELETE"});
+    } else if (btn.dataset.cal === "add-outlook") {
+      btn.disabled = true;
+      const s = await api("/api/calendars", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({name: $("#srcName").value.trim() || "本機 Outlook", kind: "outlook", mode: $("#srcMode").value, keyword: $("#srcKeyword").value}),
+      });
+      toast(`已連結「${s.name}」，找到 ${s.event_count} 場會議`, "ok");
+      btn.disabled = false;
+    } else if (btn.dataset.cal === "sync") {
+      btn.disabled = true;
+      await api("/api/calendars/sync", {method: "POST"});
+      toast("已更新", "ok");
+      btn.disabled = false;
+    }
+  } catch (err) { toast(err.message, "err"); btn.disabled = false; }
+  await loadCalendar();
+});
+
+$("#logout").addEventListener("click", async () => {
+  await fetch("/api/logout", {method: "POST"});
+  location.href = "/login";
+});
+
+(async () => {
+  try {
+    config = await api("/api/config");
+    $("#name").title = `留空則使用預設名稱「${config.bot_name}」`;
+    $("#logout").hidden = !config.auth;
+    if (config.outlook_supported === false) {  // Outlook is read through Windows COM
+      document.querySelectorAll('[data-cal="add-outlook"]').forEach((el) => { el.hidden = true; });
+      document.querySelectorAll("#calendarArea p, #calendarArea ol").forEach((el) => {
+        if (el.textContent.includes("本機 Outlook")) el.hidden = true;
+      });
+    }
+  } catch {}
+  await refresh();
+  loadCalendar();
+  setupNotifyButton();
+  setInterval(loadCalendar, 5000);
+  setInterval(refresh, 2500);
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>

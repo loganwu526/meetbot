@@ -1,0 +1,20 @@
+playwright>=1.50
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic-settings>=2.4
+httpx>=0.27
+imageio-ffmpeg>=0.5
+python-multipart>=0.0.9
+icalendar>=6.0
+recurring-ical-events>=3.3
+# Desktop recorder
+numpy>=1.26
+Pillow>=10.0
+# ...Windows: capture what the speakers play (WASAPI loopback) and read the desktop Outlook
+PyAudioWPatch>=0.2.12; sys_platform == "win32"
+pywin32>=306; sys_platform == "win32"
+# ...macOS: microphone (and BlackHole-type virtual devices) through CoreAudio
+sounddevice>=0.4.6; sys_platform == "darwin"
+# ...Linux uses the command line tools pactl / parec (package pulseaudio-utils) and needs no Python audio library
+# System-tray icon (not on macOS: it cannot share the main thread with the window there)
+pystray>=0.19; sys_platform != "darwin"

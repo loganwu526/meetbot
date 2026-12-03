@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登入 · 會議錄音機器人</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1f2328; --muted:#6b7280; --line:#e5e7eb; --primary:#2563eb; --danger:#dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1115; --card:#171a21; --text:#e6e8eb; --muted:#9aa3af; --line:#262b36; --primary:#4f8cff; --danger:#f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--text);
+         font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC",sans-serif; }
+  form { width:100%; max-width:340px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px 24px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  p { margin:0 0 20px; color:var(--muted); font-size:14px; }
+  input { width:100%; padding:10px 12px; font-size:16px; color:inherit; background:transparent; border:1px solid var(--line); border-radius:8px; }
+  input:focus { outline:2px solid var(--primary); outline-offset:-1px; }
+  button { width:100%; margin-top:12px; padding:10px; font-size:15px; font-weight:600; color:#fff; background:var(--primary);
+           border:0; border-radius:8px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  .err { min-height:20px; margin-top:10px; color:var(--danger); font-size:14px; }
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>會議錄音機器人</h1>
+  <p>請輸入密碼以繼續</p>
+  <input id="pw" type="password" placeholder="密碼" autocomplete="current-password" autofocus required>
+  <button id="btn">登入</button>
+  <div class="err" id="err" role="alert"></div>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn"), err = document.getElementById("err");
+    btn.disabled = true; err.textContent = "";
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({password: document.getElementById("pw").value}),
+      });
+      if (res.ok) { location.href = "/"; return; }
+      err.textContent = (await res.json()).detail || "登入失敗";
+    } catch { err.textContent = "無法連線到伺服器"; }
+    btn.disabled = false;
+    document.getElementById("pw").select();
+  });
+</script>
+</body>
+</html>

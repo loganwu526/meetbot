@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.env
+recordings/
+profiles/
+
+# packaged desktop recorder
+/dist/
+/build/
+*.spec
+.pytest_cache/
+*.pdf
+*.log
+.DS_Store
+native/macos/build/

@@ -1,0 +1,104 @@
+name: build
+
+# Tests the program and builds the desktop recorder on Windows, Linux and macOS (PyInstaller cannot build for another
+# system, so each one is built on its own kind of machine). The built programs are kept as downloadable artifacts.
+#
+# Push the project to GitHub, open the "Actions" tab, and download the files from the finished run.
+# Machines here have no sound card, so the recording step of the self-test is skipped (--no-audio); what IS checked:
+# the tests (with imitated audio tools), that everything compiles and packs, and that the packed program starts,
+# reads calendars, makes shortcuts and finds ffmpeg. Whether real audio is captured needs a person on a real computer.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: ubuntu-22.04
+            name: linux
+          - os: macos-14        # Apple silicon (arm64)
+            name: macos-arm64
+          - os: macos-13        # Intel (x86_64)
+            name: macos-x64
+    runs-on: ${{ matrix.os }}
+    name: desktop (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # pactl / parec: how the recorder listens to what the computer plays. xvfb: a virtual screen for Tk.
+          sudo apt-get install -y pulseaudio-utils xvfb libnotify-bin
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Build the macOS system-audio helper (Swift, ScreenCaptureKit)
+        if: runner.os == 'macOS'
+        run: sh native/macos/build.sh
+
+      - name: Tests (Linux, with a virtual screen)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest tests -q
+
+      - name: Tests
+        if: runner.os != 'Linux'
+        run: python -m pytest tests -q
+
+      - name: Build and self-test the packed program
+        if: runner.os != 'Linux'
+        run: python packaging/build_desktop.py --no-audio
+
+      - name: Build and self-test the packed program (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python packaging/build_desktop.py --no-audio
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeetBotDesktop-${{ matrix.name }}
+          path: |
+            dist/MeetBotDesktop-*.zip
+            dist/MeetBotDesktop-*.tar.gz
+          if-no-files-found: error
+
+  bot:
+    # The bot records inside the browser, so it can run on any system: check that on Linux and macOS as well.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: bot self-test (${{ matrix.os }})
+    env:
+      MEETBOT_BROWSER_CHANNEL: ""     # Playwright's own Chromium: no need for Google Chrome on the build machine
+      MEETBOT_HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - name: Browser (Linux needs its system libraries too)
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Browser
+        if: runner.os != 'Linux'
+        run: python -m playwright install chromium
+      - name: Recording self-test (plain)
+        run: python -m meetbot selftest
+      - name: Recording self-test (Zoom-style capture)
+        run: python -m meetbot selftest --zoom-mode

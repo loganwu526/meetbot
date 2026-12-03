@@ -1,0 +1,25 @@
+# systemd user service for the MeetBot server (bot, calendar, upload, mail) on a Linux machine.
+#
+#   mkdir -p ~/.config/systemd/user && cp deploy/meetbot-server.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now meetbot-server
+#   loginctl enable-linger $USER          # keep it running when nobody is logged in
+#   journalctl --user -u meetbot-server -f
+#
+# Edit the two paths below (the project folder and its virtual environment). Settings come from the .env file in
+# the project folder; a machine without a screen runs the bot's browser headless by itself.
+
+[Unit]
+Description=MeetBot server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Seameet
+ExecStart=%h/Seameet/.venv/bin/python -m meetbot serve
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target
