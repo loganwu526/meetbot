@@ -29,7 +29,7 @@ MeetBot 桌面錄音（試用版）
 macOS 與 Linux
 --------------
 （這兩個系統的版本尚未在真實機器上驗證，第一次請先試錄 10 秒，確認兩邊的聲音都聽得到。）
-* macOS：把 MeetBotDesktop.app 拖到「應用程式」，第一次按右鍵 →「打開」。依序允許「麥克風」和
+* macOS：把 MeetBotDesktop.app 拖到「應用程式」，第一次會被擋（「無法驗證開發者」）：按「完成」（不要按「移至垃圾桶」），到「系統設定 → 隱私權與安全性」按「仍要打開」；或在終端機執行 xattr -cr /Applications/MeetBotDesktop.app。依序允許「麥克風」和
   「螢幕與系統音訊錄製」（用來錄對方的聲音，不會錄你的畫面）。需要 macOS 13 以上；舊版請安裝 BlackHole。
   沒有系統匣圖示：關閉視窗會縮小到 Dock，結束請按 Cmd+Q。自動停止只用「預定結束後安靜 1 分鐘」。
 * Linux：需要 pulseaudio-utils（sudo apt install pulseaudio-utils）。解壓縮後執行 ./MeetBotDesktop/MeetBotDesktop。
