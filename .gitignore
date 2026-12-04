@@ -14,3 +14,7 @@ profiles/
 *.log
 .DS_Store
 native/macos/build/
+
+# Downloaded build artifacts
+/MeetBotDesktop-*.zip
+/MeetBotDesktop-*.tar.gz
