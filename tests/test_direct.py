@@ -12,12 +12,33 @@ import imageio_ffmpeg
 import pytest
 import uvicorn
 from fastapi import FastAPI, File, UploadFile
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from meetbot.desktop import direct
-from meetbot.mailer import MailError
+from meetbot.mailer import MailError, Mailer
 
 NOW = datetime(2026, 12, 4, 10, 0, 0)
+
+
+def make_docx() -> bytes:
+    """A small but real Word file (a zip with the parts Word needs), with bytes that are not valid text."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                   '<w:body><w:p><w:r><w:t>會議摘要</w:t></w:r></w:p></w:body></w:document>')
+        z.writestr("blob.bin", bytes(range(256)) * 8)
+    return buf.getvalue()
+
+
+DOCX = make_docx()
 
 
 def free_port() -> int:
@@ -56,7 +77,7 @@ class Site:
 
         @self.app.get("/api/jobs/{jid}/download/{name}")
         async def download(jid: str, name: str):
-            return PlainTextResponse(site.summary if name.endswith(".txt") else "docx-bytes")
+            return PlainTextResponse(site.summary) if name.endswith(".txt") else Response(DOCX, media_type="application/octet-stream")
 
         self.port = free_port()
         self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="error"))
@@ -92,7 +113,8 @@ class FakeMailer:
         if self.fail_times:
             self.fail_times -= 1
             raise MailError("連不上郵件伺服器", permanent=self.fail_permanent)
-        self.sent.append({"to": to, "subject": subject, "body": body, "attachments": [a[0] for a in attachments]})
+        self.sent.append({"to": to, "subject": subject, "body": body, "attachments": [a[0] for a in attachments],
+                          "data": {a[0]: a[1] for a in attachments}, "mime": {a[0]: a[2] for a in attachments}})
 
 
 @pytest.fixture
@@ -177,6 +199,9 @@ def test_upload_follow_and_mail(site, mailer, mp3):
     mail = mailer.sent[0]
     assert mail["to"] == ["me@example.test"] and mail["subject"] == "[會議摘要] 週會"
     assert "下週完成報價" in mail["body"] and sorted(mail["attachments"]) == ["摘要.docx", "摘要.txt"]
+    assert mail["data"]["摘要.docx"] == DOCX, "the Word file arrives byte for byte"
+    assert mail["mime"]["摘要.docx"].endswith("wordprocessingml.document")
+    assert mail["data"]["摘要.txt"].decode("utf-8") == "摘要：下週完成報價。"
     assert jobs[0]["mail"]["status"] == "sent" and levels(msgs) == ["good"]
     assert not direct.active(jobs)
     assert direct.step(jobs, NOW + timedelta(minutes=5)) == [] and len(mailer.sent) == 1, "mailed once only"
@@ -355,3 +380,17 @@ def test_the_window_shows_the_fields_and_fills_the_site_address_from_the_default
         assert saved.direct_jobs == []
     finally:
         root.destroy()
+
+
+def test_the_real_mail_carries_the_word_file_unchanged():
+    """The message the mail server would receive: parsed back, the attachment is the same file."""
+    from email import message_from_bytes, policy
+    mailer = direct.make_mailer({"smtp_host": "relay.example.test", "mail_from": "bot@example.test"})
+    msg = mailer.build(["me@example.test"], "[會議摘要] 週會", "內文", [("摘要.docx", DOCX, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                                                                    ("摘要.txt", "摘要".encode("utf-8"), "text/plain")])
+    received = message_from_bytes(msg.as_bytes(), policy=policy.default)
+    parts = {p.get_filename(): p for p in received.iter_attachments()}
+    assert sorted(parts) == ["摘要.docx", "摘要.txt"]
+    assert parts["摘要.docx"].get_content() == DOCX
+    assert parts["摘要.docx"].get_content_type() == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert isinstance(mailer, Mailer)

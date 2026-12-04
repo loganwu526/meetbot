@@ -7,10 +7,22 @@ name: build
 # Machines here have no sound card, so the recording step of the self-test is skipped (--no-audio); what IS checked:
 # the tests (with imitated audio tools), that everything compiles and packs, and that the packed program starts,
 # reads calendars, makes shortcuts and finds ffmpeg. Whether real audio is captured needs a person on a real computer.
+#
+# The free minutes of a private repository are limited, and a macOS minute counts 10 times (Windows 2 times). So a push that
+# only changes documents does not start a run, a newer push cancels the older run, and a run can be started by hand
+# (Actions tab -> build -> Run workflow) when a new build is wanted. Put [skip ci] in a commit message to skip one.
 on:
   push:
+    paths-ignore:
+      - "**.md"
+      - "**.txt"
+      - "docs/**"
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   desktop:
