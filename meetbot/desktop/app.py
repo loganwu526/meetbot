@@ -235,7 +235,9 @@ class App:
         self.url_var.trace_add("write", self._sync_cfg)  # uses the same server address and password as the upload
         self.pw_var.trace_add("write", self._sync_cfg)
         self.startup_var = tk.BooleanVar(value=startup.is_enabled("desktop"))
-        ttk.Checkbutton(cal, text="登入 Windows 時自動啟動，縮在右下角系統匣常駐（不用每次手動開）",
+        ttk.Checkbutton(cal, text=("登入 Windows 時自動啟動，縮在右下角系統匣常駐（不用每次手動開）" if IS_WINDOWS else
+                                   "登入 Mac 時自動啟動，縮在 Dock 常駐（不用每次手動開）" if IS_MAC else
+                                   "登入時自動啟動，縮在系統匣常駐（不用每次手動開）"),
                         variable=self.startup_var, command=self._toggle_startup).grid(row=2, column=0, sticky="w", pady=(6, 0))
         row += 1
 

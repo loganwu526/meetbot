@@ -85,7 +85,7 @@ sh native/macos/build.sh                         # macOS 先編譯系統聲音�
 - **直接上傳轉錄並寄信（不需要伺服器）**：「MeetBot 伺服器」留空、填好「轉錄網站網址」和「我的 email」時，錄音會由桌面程式直接上傳到
   轉錄網站、追蹤進度、完成時通知，並下載結果用 SMTP 寄到使用者的信箱（`meetbot/desktop/direct.py`）。轉錄網站和郵件伺服器放在
   **`meetbot-defaults.json`**（程式旁邊；打包時放 `packaging/meetbot-defaults.json`，範例見 `.example.json`，已列入 `.gitignore`）。
-  細節見 `使用教學.md` 的 3.7。**郵件從每位使用者的電腦直接寄出，SMTP relay 要允許員工電腦連線。**
+  細節見 `使用教學.md` 的 3.7。Mac 同事的使用說明見 `Mac使用教學.md`。**郵件從每位使用者的電腦直接寄出，SMTP relay 要允許員工電腦連線。**
   伺服器目前讀的是你自己的 Outlook 行事曆，只在你的電腦（127.0.0.1）運作；把別人連到你的伺服器，他們會看到你的會議和召集人 email。
 - 打包腳本會先確認所有原始碼能編譯，打包後執行程式自己的自我檢查，**沒通過就不產出 zip**。
 - 沒有數位簽章，第一次執行 Windows 會跳「Windows 已保護您的電腦」，按「其他資訊 → 仍要執行」。
