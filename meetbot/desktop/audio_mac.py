@@ -9,6 +9,7 @@
      up as an input device and is recorded like a microphone.
 """
 
+import logging
 import os
 import platform
 import shutil
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from .audio_types import Device
 
+log = logging.getLogger(__name__)
 NAME = "macos"
 RATE = 48000
 SCK_ID = "sck"
@@ -131,6 +133,7 @@ class _SckStream:
             raise RuntimeError("找不到系統聲音擷取程式（meetbot-sysaudio）。")
         self.proc = subprocess.Popen([str(helper), "--rate", str(self.dev.rate), "--channels", str(self.dev.channels)],
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        log.info("system audio helper started: %s (pid %s)", helper, self.proc.pid)
         self.thread = threading.Thread(target=self._pump, name="sysaudio", daemon=True)
         self.thread.start()
         threading.Thread(target=self._read_errors, name="sysaudio-err", daemon=True).start()
@@ -141,6 +144,8 @@ class _SckStream:
         while time.monotonic() < deadline:
             code = self.proc.poll()
             if code is not None:
+                time.sleep(0.1)  # let the error reader finish
+                log.error("system audio helper exited with code %s: %s", code, self.stderr_tail.strip()[-300:])
                 if code == EXIT_NO_PERMISSION:
                     raise RuntimeError("沒有「螢幕與系統音訊錄製」權限，所以錄不到對方的聲音。\n請到「系統設定 → 隱私權與安全性 → 螢幕與系統音訊錄製」"
                                        "允許 MeetBot，然後重新開啟程式。")
@@ -162,6 +167,7 @@ class _SckStream:
     def _read_errors(self) -> None:
         for line in iter(self.proc.stderr.readline, b""):
             self.stderr_tail = (self.stderr_tail + line.decode("utf-8", "replace"))[-2000:]
+            log.info("system audio helper says: %s", line.decode("utf-8", "replace").strip())
 
     def close(self) -> None:
         if self.proc is not None:

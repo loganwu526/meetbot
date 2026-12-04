@@ -1,6 +1,7 @@
 """Small Windows window: pick the sources, press record, get an mp3 (and optionally upload it)."""
 
 import json
+import logging
 import os
 import queue
 import re
@@ -26,6 +27,7 @@ from .schedule import (END_GRACE, QUIET_AFTER_END, SOUND_LEVEL, MicWatch, due_me
 from .single import claim
 from .tray import Tray
 
+log = logging.getLogger(__name__)
 APP_DIR = app_dir()
 SETTINGS_PATH = APP_DIR / "desktop.json"
 NO_MIC = "（不錄麥克風）"
@@ -621,9 +623,11 @@ class App:
             return self._fail("找不到可以錄的音訊裝置。", quiet)
         stamp = datetime.now()
         rec = LocalRecorder(Path(self.dir_var.get()) / ".work" / f"{stamp:%Y%m%d_%H%M%S}", loop, mic)
+        log.info("start recording: loopback=%s mic=%s quiet=%s", [d.name for d in rec.loopbacks], mic.name if mic else None, quiet)
         try:
             rec.start()
         except Exception as e:
+            log.error("recording could not start: %s", e)
             return self._fail(f"開啟音訊裝置失敗：{e}\n\n如果是麥克風被其他程式獨占，可以選「不錄麥克風」。", quiet)
         self.rec = rec
         self.last_sound = time.monotonic()
@@ -639,6 +643,7 @@ class App:
         and quietly miss the other side, so say so now (recording goes on: the microphone is still worth having)."""
         if not any(getattr(d, "id", None) == "sck" for d in rec.loopbacks) or permissions.screen_access() is not False:
             return
+        log.warning("screen recording permission is not granted to this program")
         permissions.request_screen_access()
         text = permissions.screen_denied_text()
         if quiet:
@@ -660,6 +665,7 @@ class App:
         found = permissions.notes(rec.heard(), final=False)
         if found:
             self._live_warned = True
+            log.warning("source dead while recording: %s", rec.heard())
             self.status_var.set("錄音中…\n⚠ " + found[0])
             self._notify("⚠ " + found[0].splitlines()[0])
 
@@ -694,6 +700,7 @@ class App:
             shutil.rmtree(rec.workdir, ignore_errors=True)
             post("saved", out)
             silent = permissions.notes(rec.heard(), final=True)
+            log.info("saved %s (%.0f s); heard=%s", out, rec.elapsed, rec.heard())
             if silent:
                 post("warn", silent)
             lead += f"⚠ {silent[0]}\n" if silent else ""
@@ -720,6 +727,7 @@ class App:
             else:
                 post("status", lead + f"完成：已儲存到\n{out}")
         except Exception as e:
+            log.exception("could not finish the recording")
             where = f"\n錄音檔已存在：{out}" if out is not None and out.exists() else f"\n原始錄音保留在：{rec.workdir}"
             post("error", f"{e}{where}")
         finally:

@@ -206,6 +206,24 @@ def diagnose(outfile: str) -> int:
         out.append("「自動」會錄: " + (", ".join(d.name for d in auto_loopbacks(loops)) or "（沒有）"))
         return out
 
+    def permissions_section():
+        import os
+
+        from . import permissions
+
+        out = []
+        if sys.platform == "darwin":
+            access = permissions.screen_access()
+            out.append("螢幕與系統音訊錄製（這個程序）: " + ("已允許" if access else "未允許" if access is False else "無法判斷"))
+        from_terminal = sys.stdin is not None and sys.stdin.isatty()
+        out.append(f"從終端機執行: {'是' if from_terminal else '否'}" + (f"（{os.environ.get('TERM_PROGRAM')}）" if os.environ.get("TERM_PROGRAM") else ""))
+        if from_terminal and sys.platform == "darwin":
+            out.append("注意：從終端機執行時，macOS 檢查的是「終端機」的權限，不是 MeetBotDesktop 的。"
+                       "下面「自我檢查」的錄音失敗只代表終端機沒有權限；要確認程式本身，請從 Finder 開啟程式再按「開始錄音」。")
+        exe = Path(sys.executable).resolve()
+        out.append(f"程式位置: {exe}")
+        return out
+
     def mic_users():
         from .micuse import other_programs_using_mic
         users = other_programs_using_mic()
@@ -231,6 +249,7 @@ def diagnose(outfile: str) -> int:
         report = json.loads(path.read_text(encoding="utf-8"))
         return [f"結果: {'全部通過' if code == 0 else '有項目失敗'}"] + [f"  [{'OK' if s['ok'] else '失敗'}] {s['step']}: {s['detail'][:150]}" for s in report["steps"]]
 
+    section("權限與啟動方式", permissions_section)
     section("音訊裝置", devices)
     section("誰在使用麥克風", mic_users)
     section("設定（不含任何連結或密碼）", settings)
