@@ -174,6 +174,16 @@ class LocalRecorder:
             out[group] = max(out.get(group, 0.0), t.level)
         return out
 
+    def heard(self, dead: float = 0.0002) -> dict[str, "bool | None"]:
+        """Which sources have made any sound so far: "sys" (the other side, any playback device) and "mic".
+        True / False; None when that source is not being recorded. A source that is dead the whole time points at a
+        missing permission or a wrong device (see permissions.py)."""
+        out: dict[str, "bool | None"] = {"sys": None, "mic": None}
+        for key, track in self.tracks.items():
+            group = "mic" if key == "mic" else "sys"
+            out[group] = bool(out[group]) or track.peak > dead
+        return out
+
     def stop(self) -> None:
         if not self.recording:
             return

@@ -17,7 +17,7 @@ from .. import startup
 from ..platform_info import IS_MAC, IS_WINDOWS, app_dir, default_recordings_dir, mono_font, notify, open_folder, ui_font
 from .audio import Device, LocalRecorder, auto_loopbacks, list_devices
 from ..addresses import parse_addresses
-from . import direct
+from . import direct, permissions
 from .client import fetch_bots, fetch_meetings, set_mail_to, set_meeting, upload
 from .localcal import ICS_EVERY, OUTLOOK_EVERY, meeting_dicts, new_source, read_source
 from .micuse import other_programs_using_mic
@@ -625,10 +625,41 @@ class App:
             return self._fail(f"開啟音訊裝置失敗：{e}\n\n如果是麥克風被其他程式獨占，可以選「不錄麥克風」。", quiet)
         self.rec = rec
         self.last_sound = time.monotonic()
+        self._live_warned = False
+        self._check_screen_access(rec, quiet)
         self.save_settings()
         self._set_locked(True)
         self.button.configure(text="■  停止錄音", bg="#dc2626", activebackground="#b91c1c")
         self.status_var.set("錄音中…（可以最小化這個視窗，但不要關掉它）")
+
+    def _check_screen_access(self, rec: LocalRecorder, quiet: bool) -> None:
+        """macOS: the system audio needs the "Screen & System Audio Recording" permission. Without it the recording would run
+        and quietly miss the other side, so say so now (recording goes on: the microphone is still worth having)."""
+        if not any(getattr(d, "id", None) == "sck" for d in rec.loopbacks) or permissions.screen_access() is not False:
+            return
+        permissions.request_screen_access()
+        text = permissions.screen_denied_text()
+        if quiet:
+            self.status_var.set("⚠ " + text.replace("\n", ""))
+        else:
+            self._permission_dialog(text, permissions.SCREEN_PANE)
+
+    def _permission_dialog(self, text: str, pane: str | None) -> None:
+        if IS_MAC and pane and messagebox.askyesno("MeetBot 需要權限", text + "\n\n要現在開啟系統設定嗎？"):
+            permissions.open_settings(pane)
+        elif not (IS_MAC and pane):
+            messagebox.showwarning("沒有錄到聲音", text)
+
+    def _check_live_silence(self) -> None:
+        """A microphone that has made no sound at all after a while is reported while the meeting still runs."""
+        rec = self.rec
+        if rec is None or not rec.recording or self._live_warned or rec.elapsed < permissions.LIVE_AFTER:
+            return
+        found = permissions.notes(rec.heard(), final=False)
+        if found:
+            self._live_warned = True
+            self.status_var.set("錄音中…\n⚠ " + found[0])
+            self._notify("⚠ " + found[0].splitlines()[0])
 
     def stop(self, note: str = "") -> None:
         rec = self.rec
@@ -660,6 +691,10 @@ class App:
             rec.mix(out, "mp3", job["split"])
             shutil.rmtree(rec.workdir, ignore_errors=True)
             post("saved", out)
+            silent = permissions.notes(rec.heard(), final=True)
+            if silent:
+                post("warn", silent)
+            lead += f"⚠ {silent[0]}\n" if silent else ""
             if job["auto"] and job["url"]:
                 post("status", lead + "上傳中…")
                 upload(job["url"], job["password"], out, job["title"] or safe, rec.started_at, rec.ended_at,
@@ -966,6 +1001,8 @@ class App:
             elif kind == "error":
                 self.status_var.set("⚠ " + value)
                 self._notify("⚠ " + value.splitlines()[0])
+            elif kind == "warn":
+                self._permission_dialog(*value)
             elif kind == "bots":
                 self._announce_transcripts(value)
             elif kind == "direct":
@@ -1015,6 +1052,7 @@ class App:
                         self.tray.stop()
                     self.root.destroy()
                     return
+        self._check_live_silence()
         if self.rec is not None and self.rec.recording:
             self.time_label.configure(text=clock(self.rec.elapsed))
             levels = self.rec.levels
