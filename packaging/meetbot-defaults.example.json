@@ -1,0 +1,10 @@
+{
+  "transcribe_url": "http://轉錄網站主機:埠號",
+  "smtp_host": "公司 SMTP relay 主機",
+  "smtp_port": 25,
+  "smtp_security": "none",
+  "mail_from": "meetbot@你的網域.com",
+  "mail_from_name": "MeetBot 會議摘要",
+  "mail_subject_prefix": "[會議摘要] ",
+  "mail_allowed_domains": "你的網域.com"
+}

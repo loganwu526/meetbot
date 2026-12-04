@@ -136,6 +136,20 @@ def finish_mac_bundle(app: Path) -> None:
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
 
 
+def add_defaults() -> None:
+    """Put packaging/meetbot-defaults.json (transcription site, mail server: kept out of git) into the program."""
+    src = ROOT / "packaging" / "meetbot-defaults.json"
+    if not src.exists():
+        print("NOTE: packaging/meetbot-defaults.json not found: the program starts without a preset transcription site and "
+              "mail server (see packaging/meetbot-defaults.example.json).")
+        return
+    json.loads(src.read_text(encoding="utf-8-sig"))  # refuse a broken file now, not on a colleague's PC
+    dest = DIST / f"{NAME}.app" / "Contents" / "Resources" if IS_MAC else DIST / NAME
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src, dest / "meetbot-defaults.json")
+    print(f"added meetbot-defaults.json to {dest}")
+
+
 def pack() -> Path:
     archive = DIST / archive_name()
     archive.unlink(missing_ok=True)
@@ -167,6 +181,7 @@ def main() -> None:
     cmd = pyinstaller_command(icon)
     print(" ".join(cmd[:6]), "...")
     subprocess.run(cmd, check=True, cwd=ROOT)
+    add_defaults()  # before the macOS signature is made: changing the bundle afterwards would break it
     if IS_MAC:
         finish_mac_bundle(DIST / f"{NAME}.app")
     check_built_program(program_path(), no_audio="--no-audio" in sys.argv)

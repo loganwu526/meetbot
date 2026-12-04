@@ -17,6 +17,7 @@ from .. import startup
 from ..platform_info import IS_MAC, IS_WINDOWS, app_dir, default_recordings_dir, mono_font, notify, open_folder, ui_font
 from .audio import Device, LocalRecorder, auto_loopbacks, list_devices
 from ..addresses import parse_addresses
+from . import direct
 from .client import fetch_bots, fetch_meetings, set_mail_to, set_meeting, upload
 from .localcal import ICS_EVERY, OUTLOOK_EVERY, meeting_dicts, new_source, read_source
 from .micuse import other_programs_using_mic
@@ -38,6 +39,11 @@ class Settings:
     server_url: str = ""
     password: str = ""
     auto_upload: bool = True
+    # Direct mode (no MeetBot server): upload to the transcription site, then mail the result.
+    transcribe_url: str = ""
+    my_email: str = ""
+    mail_organizer: bool = False
+    direct_jobs: list = field(default_factory=list)  # see direct.py
     split_channels: bool = False
     loopback_name: str = ""
     loopback_auto: bool = True  # record every playback device at once, instead of the one named above
@@ -78,6 +84,9 @@ class App:
         self.in_tray = False  # the window is hidden and only the tray icon shows
         self.tray: Tray | None = Tray(self._tray_action) if use_tray and Tray.available else None
         self.s = Settings.load(settings_path)
+        self.defaults = direct.load_defaults()  # meetbot-defaults.json from whoever handed out the program
+        if not self.s.transcribe_url:
+            self.s.transcribe_url = str(self.defaults.get("transcribe_url", ""))
         self.events: queue.Queue = queue.Queue()
         self.rec: LocalRecorder | None = None
         self.busy = False
@@ -106,6 +115,8 @@ class App:
         self._build(default_loop, default_mic)
         self._sync_cfg()
         threading.Thread(target=self._calendar_loop, name="calendar-poll", daemon=True).start()
+        self._direct_wake = threading.Event()
+        threading.Thread(target=self._direct_loop, name="direct-upload", daemon=True).start()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind_all("<Command-q>" if IS_MAC else "<Control-q>", lambda e: self.quit_app())
         if self.tray is not None and not self.tray.start():
@@ -184,16 +195,33 @@ class App:
                   ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(8, 2))
         row += 1
 
-        up = ttk.LabelFrame(f, text="錄完後上傳到網頁伺服器", padding=8)
+        up = ttk.LabelFrame(f, text="錄完後自動上傳轉錄、寄會議摘要", padding=8)
         up.grid(row=row, column=0, columnspan=3, sticky="ew", pady=6)
+        up.columnconfigure(1, weight=1)
         self.auto_var = tk.BooleanVar(value=self.s.auto_upload)
         ttk.Checkbutton(up, text="自動上傳", variable=self.auto_var).grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(up, text="伺服器網址").grid(row=1, column=0, sticky="w")
+        ttk.Label(up, text="轉錄網站網址").grid(row=1, column=0, sticky="w")
+        self.tx_var = tk.StringVar(value=self.s.transcribe_url)
+        ttk.Entry(up, textvariable=self.tx_var, width=40).grid(row=1, column=1, sticky="ew", pady=2)
+        ttk.Label(up, text="我的 email").grid(row=2, column=0, sticky="w")
+        self.mail_var = tk.StringVar(value=self.s.my_email)
+        ttk.Entry(up, textvariable=self.mail_var, width=40).grid(row=2, column=1, sticky="ew", pady=2)
+        self.mail_org_var = tk.BooleanVar(value=self.s.mail_organizer)
+        ttk.Checkbutton(up, text="同時寄給會議召集人（行事曆上有召集人時）", variable=self.mail_org_var
+                        ).grid(row=3, column=0, columnspan=2, sticky="w")
+        ttk.Label(up, text="錄音會直接上傳到轉錄網站，轉錄完成後把會議摘要寄到你的 email。", foreground="#6b7280",
+                  wraplength=wrap - 30).grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 4))
+        # The MeetBot server is for administrators: folded away unless an address is already set.
+        self.adv_var = tk.BooleanVar(value=bool(self.s.server_url))
+        ttk.Checkbutton(up, text="進階：改用 MeetBot 伺服器（有架設才需要，一般使用者不用）", variable=self.adv_var,
+                        command=self._toggle_advanced).grid(row=5, column=0, columnspan=2, sticky="w")
         self.url_var = tk.StringVar(value=self.s.server_url)
-        ttk.Entry(up, textvariable=self.url_var, width=40).grid(row=1, column=1, sticky="ew", pady=2)
-        ttk.Label(up, text="密碼").grid(row=2, column=0, sticky="w")
         self.pw_var = tk.StringVar(value=self.s.password)
-        ttk.Entry(up, textvariable=self.pw_var, show="•", width=40).grid(row=2, column=1, sticky="ew", pady=2)
+        self._adv_widgets = [ttk.Label(up, text="伺服器網址"), ttk.Entry(up, textvariable=self.url_var, width=40),
+                             ttk.Label(up, text="密碼"), ttk.Entry(up, textvariable=self.pw_var, show="•", width=40)]
+        for i, w in enumerate(self._adv_widgets):
+            w.grid(row=6 + i // 2, column=i % 2, sticky="w" if i % 2 == 0 else "ew", pady=2)
+        self._toggle_advanced()
         row += 1
 
         cal = ttk.LabelFrame(f, text="依行事曆自動錄音", padding=8)
@@ -609,6 +637,8 @@ class App:
         self.button.configure(text="處理中…", bg="#6b7280", activebackground="#6b7280", state="disabled")
         job = dict(title=self.title_var.get().strip(), split=self.split_var.get(), save_dir=Path(self.dir_var.get()),
                    auto=self.auto_var.get(), url=self.url_var.get().strip(), password=self.pw_var.get(), note=note,
+                   tx_url=direct.normalize_base(self.tx_var.get()), my_email=self.mail_var.get().strip(),
+                   mail_organizer=self.mail_org_var.get(),
                    organizer_email=(self.auto_meeting or {}).get("organizer_email", ""),
                    organizer_name=(self.auto_meeting or {}).get("organizer_name", ""),
                    meeting_key=(self.auto_meeting or {}).get("key", ""))
@@ -635,6 +665,21 @@ class App:
                 upload(job["url"], job["password"], out, job["title"] or safe, rec.started_at, rec.ended_at,
                        job["organizer_email"], job["organizer_name"], job["meeting_key"])
                 post("status", lead + f"完成：已儲存並上傳到伺服器。\n{out}")
+            elif job["auto"] and job["tx_url"]:
+                warn = ""
+                try:
+                    to, blocked = direct.choose_recipients(job["my_email"], job["organizer_email"], job["mail_organizer"], self.defaults)
+                    if blocked:
+                        warn = f"\n⚠ 不在允許的網域，不會寄給：{'、'.join(blocked)}"
+                    if not to:
+                        warn += "\n⚠ 沒有收件者（請填「我的 email」），轉錄完成後不會寄信。"
+                except ValueError as e:
+                    to, warn = [], f"\n⚠ {e}，所以轉錄完成後不會寄信。"
+                direct.add_job(self.s.direct_jobs, out, job["title"] or safe, rec.started_at, rec.ended_at, job["tx_url"], to,
+                               organizer_name=job["organizer_name"])
+                self._direct_wake.set()
+                self.events.put(("save", None))
+                post("status", lead + f"完成：已儲存。正在上傳到轉錄網站，轉錄完成後會通知你。{warn}\n{out}")
             else:
                 post("status", lead + f"完成：已儲存到\n{out}")
         except Exception as e:
@@ -678,6 +723,23 @@ class App:
         except Exception as e:
             self.startup_var.set(startup.is_enabled("desktop"))
             messagebox.showerror("無法設定開機啟動", str(e))
+
+    def _toggle_advanced(self) -> None:
+        for w in self._adv_widgets:
+            w.grid() if self.adv_var.get() else w.grid_remove()
+
+    def _direct_loop(self) -> None:
+        """Worker thread: upload recordings to the transcription site, follow the jobs, mail the results."""
+        while True:
+            try:
+                for level, text in direct.step(self.s.direct_jobs):
+                    self.events.put(("direct", (level, text)))
+                    self.events.put(("save", None))
+            except Exception:  # never let the worker thread die
+                pass
+            busy = direct.active(self.s.direct_jobs)
+            self._direct_wake.wait(10 if busy else 60)
+            self._direct_wake.clear()
 
     def _calendar_loop(self) -> None:
         """Worker thread: ask the server for the meeting list now and then. Results go through self.events."""
@@ -906,6 +968,15 @@ class App:
                 self._notify("⚠ " + value.splitlines()[0])
             elif kind == "bots":
                 self._announce_transcripts(value)
+            elif kind == "direct":
+                level, text = value
+                prefix = "⚠ " if level == "bad" else ""
+                if level in ("good", "bad"):
+                    self._notify(prefix + text)
+                if self.rec is None and not self.busy:  # do not overwrite what a running recording shows
+                    self.status_var.set(prefix + text)
+            elif kind == "save":
+                self.save_settings()
             elif kind == "meeting_error":
                 self.meet_status.set("⚠ " + value)
                 self._meet_sig = None  # draw the server's real state again, undoing the tick that was just clicked
@@ -961,6 +1032,8 @@ class App:
         self.s = Settings(
             save_dir=self.dir_var.get(), server_url=self.url_var.get().strip(), password=self.pw_var.get(),
             auto_upload=self.auto_var.get(), split_channels=self.split_var.get(),
+            transcribe_url=self.tx_var.get().strip(), my_email=self.mail_var.get().strip(),
+            mail_organizer=self.mail_org_var.get(), direct_jobs=self.s.direct_jobs,
             loopback_auto=loop_i <= 0,
             loopback_name=self.loopbacks[loop_i - 1].name if loop_i > 0 and self.loopbacks else self.s.loopback_name,
             mic_name=NO_MIC if mic_i <= 0 else self.mics[mic_i - 1].name,

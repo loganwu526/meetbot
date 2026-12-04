@@ -1,16 +1,20 @@
 """Where a finished recording goes. Pick one with MEETBOT_UPLOADER."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import httpx
 import imageio_ffmpeg
 
-from .config import Settings
+if TYPE_CHECKING:  # the desktop program has no pydantic: do not import the server settings at run time
+    from .config import Settings
 
 log = logging.getLogger(__name__)
 

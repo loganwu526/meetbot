@@ -4,7 +4,8 @@ __pycache__/
 recordings/
 profiles/
 
-# packaged desktop recorder
+# packaged desktop recorder (the real defaults file holds internal addresses)
+/packaging/meetbot-defaults.json
 /dist/
 /build/
 *.spec

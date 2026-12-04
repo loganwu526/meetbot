@@ -1,14 +1,19 @@
 """Mails the transcription result (summary in the body, files attached) over SMTP."""
 
+from __future__ import annotations
+
 import asyncio
 import re
 import smtplib
 import ssl
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
+from typing import TYPE_CHECKING
 
 from .addresses import MAX_RECIPIENTS, parse_addresses  # noqa: F401  (re-exported)
-from .config import Settings
+
+if TYPE_CHECKING:  # the desktop program has no pydantic: this module must not import the server settings at run time
+    from .config import Settings
 
 
 class MailError(RuntimeError):

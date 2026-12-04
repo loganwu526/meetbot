@@ -38,8 +38,9 @@ def run(outfile: str) -> int:
         import tkinter  # noqa: F401
         from PIL import Image  # noqa: F401
 
-        from . import audio
-        return f"tkinter, numpy, Pillow, httpx; audio backend: {audio.backend.NAME}"
+        from . import audio, direct  # direct: upload, transcription follow-up and mail, which must work without the server's libraries
+        direct.make_mailer({"smtp_host": "x", "mail_from": "a@b.c"})
+        return f"tkinter, numpy, Pillow, httpx; audio backend: {audio.backend.NAME}; upload and mail ready"
 
     def ffmpeg():
         import imageio_ffmpeg
